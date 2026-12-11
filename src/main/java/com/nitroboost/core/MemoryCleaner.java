@@ -98,15 +98,17 @@ public class MemoryCleaner {
      */
     public MemoryCleanupResult preGameCleanup() {
         MemoryCleanupResult result = emptyWorkingSets();
-        if (result.success()) {
-            result = flushModifiedPageList();
+        if (!result.success()) {
+            return result; // nada rodou ainda
         }
+        result = flushModifiedPageList();
         if (result.success()) {
             result = purgeStandbyList();
         }
         return result.success()
                 ? new MemoryCleanupResult(true, "Modo pre-jogo concluido (Working Sets + Modified + Standby).")
-                : result;
+                : new MemoryCleanupResult(false, "Modo pre-jogo interrompido no meio (os passos anteriores ja "
+                        + "rodaram). " + result.message());
     }
 
     /** Mesmo efeito de {@link #purgeStandbyList()}, restrito a lista de prioridade mais baixa. */
@@ -132,7 +134,8 @@ public class MemoryCleaner {
                 if (Pdh.INSTANCE.PdhAddEnglishCounter(query.getValue(), "\\Memory\\Free & Zero Page List Bytes", null, counter) != WinError.ERROR_SUCCESS
                         || Pdh.INSTANCE.PdhCollectQueryData(query.getValue()) != WinError.ERROR_SUCCESS
                         || Pdh.INSTANCE.PdhGetRawCounterValue(counter.getValue(), null, raw) != WinError.ERROR_SUCCESS
-                        || raw.CStatus > 1) { // 0 = VALID_DATA, 1 = NEW_DATA; o resto e erro
+                        // 0 = VALID_DATA, 1 = NEW_DATA; erros PDH sao 0xC0000xxx, negativos como int
+                        || (raw.CStatus != 0 && raw.CStatus != 1)) {
                     return -1;
                 }
                 return raw.FirstValue;

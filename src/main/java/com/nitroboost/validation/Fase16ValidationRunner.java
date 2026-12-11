@@ -391,12 +391,18 @@ public class Fase16ValidationRunner {
             MemoryCleaner.MemoryCleanupResult cleanupResult = command.get();
             long freeAfter = MemoryCleaner.freeMemoryBytes();
 
-            String details = String.format(Locale.ROOT,
-                    "RAM livre (Free do RAMMap) antes: %.1f MB | depois: %.1f MB | resultado: %s",
-                    freeBefore / 1024.0 / 1024.0, freeAfter / 1024.0 / 1024.0, cleanupResult.message());
+            boolean readFailed = freeBefore < 0 || freeAfter < 0;
+            String details = readFailed
+                    ? "RAM livre (Free do RAMMap): indisponivel (falha ao ler o contador PDH) | resultado: "
+                            + cleanupResult.message()
+                    : String.format(Locale.ROOT,
+                            "RAM livre (Free do RAMMap) antes: %.1f MB | depois: %.1f MB | resultado: %s",
+                            freeBefore / 1024.0 / 1024.0, freeAfter / 1024.0 / 1024.0, cleanupResult.message());
 
-            return new ValidationResult(3, label,
-                    cleanupResult.success() ? ValidationStatus.PASSOU : ValidationStatus.FALHOU, details);
+            // Comando ok mas sem leitura de RAM: nao da para afirmar que passou - confirmar no RAMMap.
+            ValidationStatus status = !cleanupResult.success() ? ValidationStatus.FALHOU
+                    : readFailed ? ValidationStatus.REQUER_CONFIRMACAO_VISUAL : ValidationStatus.PASSOU;
+            return new ValidationResult(3, label, status, details);
         });
     }
 
