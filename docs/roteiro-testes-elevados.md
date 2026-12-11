@@ -55,7 +55,7 @@ Se algum botão der "Falha: ... NTSTATUS 0x...", anote o código: `0xc0000061` =
 ## 2. Autoteste automático (5 min, ou 30-40 min com SFC/DISM)
 
 Tela **Reparo do Sistema** → seção **Autoteste (Fase 16)**. Ele testa sozinho e reverte o que mudar:
-elevação, limpeza de RAM, serviços, registro, startup, bloqueio, histórico, Copilot, telemetria de
+elevação, os 4 comandos de RAM + Modo Pré-Jogo (com RAM livre antes/depois de cada um), serviços, registro, startup, bloqueio, histórico, Copilot, telemetria de
 GPU, rede (DNS/ARP/IP), Modo de Jogo e taxa da tela.
 
 - [ ] 1ª rodada **sem** marcar "Incluir SFC/DISM completo" → baixar o relatório (botão abaixo do autoteste)
@@ -100,6 +100,7 @@ Faça por último. O SFC/DISM demora e usa muito disco.
 ## 6. Executável empacotado (15 min)
 
 - [ ] `scripts\jpackage-build.bat` gera `target\dist\NitroBoost\NitroBoost.exe` sem erro
+      (já gerou certo no PC do trabalho em 2026-12-11, mas a pasta `target` não vai pelo git: gere de novo aí)
 - [ ] `run-as-admin.bat` pede o UAC e abre o app já elevado
 - [ ] Repetir pelo `.exe` a seção 1 (os 4 botões de RAM) e a seção 3, para ver se o empacotamento não quebrou nada
 

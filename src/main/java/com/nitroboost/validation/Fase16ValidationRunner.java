@@ -19,9 +19,6 @@ import com.nitroboost.ui.AppContext;
 import com.nitroboost.ui.ItemActionDispatcher;
 import com.nitroboost.ui.ScannedItem;
 
-import oshi.SystemInfo;
-import oshi.hardware.GlobalMemory;
-
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -32,6 +29,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * Orquestra o "Autoteste (Fase 16)": roda automaticamente o maximo possivel do roteiro descrito em
@@ -122,16 +120,20 @@ public class Fase16ValidationRunner {
         runSection1Visual(results, listener);
         runSection2WriteActions(results, listener);
 
-        runCheck(results, listener, 3, "Limpeza de Cache de RAM (purgeStandbyList)", this::checkRamCleanup);
+        ramCheck(results, listener, "Limpeza de RAM - Empty Standby List", memoryCleaner::purgeStandbyList);
+        ramCheck(results, listener, "Limpeza de RAM - Empty Working Sets", memoryCleaner::emptyWorkingSets);
+        ramCheck(results, listener, "Limpeza de RAM - Empty Modified Page List", memoryCleaner::flushModifiedPageList);
+        ramCheck(results, listener, "Limpeza de RAM - Empty Priority 0 Standby List", memoryCleaner::purgeLowPriorityStandbyList);
+        ramCheck(results, listener, "Limpeza de RAM - Modo Pre-Jogo (Working Sets + Modified + Standby)", memoryCleaner::preGameCleanup);
         runCheck(results, listener, 3, "Limpeza de RAM - registrada no historico (tipo memory_cleanup)", this::checkRamCleanupHistory);
         runCheck(results, listener, 3, "UI nao trava durante a limpeza de RAM", () -> visualOnly(3,
                 "UI nao trava durante a limpeza de RAM (indicador aparece/some)",
                 "Confirme visualmente na tela: o indicador indeterminado deve aparecer durante a limpeza e "
                         + "sumir ao final, sem a interface travar."));
-        runCheck(results, listener, 3, "RAM livre comparada com o Gerenciador de Tarefas", () -> visualOnly(3,
-                "RAM livre comparada com o Gerenciador de Tarefas",
-                "Compare o valor de RAM livre antes/depois (ver item acima, medido via OSHI) com o Gerenciador "
-                        + "de Tarefas do Windows, abertos na mesma janela de tempo."));
+        runCheck(results, listener, 3, "RAM livre comparada com o RAMMap", () -> visualOnly(3,
+                "RAM livre comparada com o RAMMap",
+                "Compare o valor de RAM livre antes/depois (itens acima, contador 'Free & Zero Page List "
+                        + "Bytes') com a linha 'Free' do RAMMap, atualizada (F5) na mesma janela de tempo."));
 
         runSection4Copilot(results, listener);
         runSection5Gpu(results, listener);
@@ -382,27 +384,35 @@ public class Fase16ValidationRunner {
     // Secao 3: limpeza de RAM
     // ------------------------------------------------------------------
 
-    private ValidationResult checkRamCleanup() {
-        GlobalMemory memory = new SystemInfo().getHardware().getMemory();
-        long freeBefore = memory.getAvailable();
-        MemoryCleaner.MemoryCleanupResult cleanupResult = memoryCleaner.purgeStandbyList();
-        long freeAfter = memory.getAvailable();
+    private void ramCheck(List<ValidationResult> results, Listener listener, String label,
+                          Supplier<MemoryCleaner.MemoryCleanupResult> command) {
+        runCheck(results, listener, 3, label, () -> {
+            long freeBefore = MemoryCleaner.freeMemoryBytes();
+            MemoryCleaner.MemoryCleanupResult cleanupResult = command.get();
+            long freeAfter = MemoryCleaner.freeMemoryBytes();
 
-        String details = String.format(Locale.ROOT,
-                "RAM livre (OSHI) antes: %.1f MB | RAM livre depois: %.1f MB | resultado: %s",
-                freeBefore / 1024.0 / 1024.0, freeAfter / 1024.0 / 1024.0, cleanupResult.message());
+            String details = String.format(Locale.ROOT,
+                    "RAM livre (Free do RAMMap) antes: %.1f MB | depois: %.1f MB | resultado: %s",
+                    freeBefore / 1024.0 / 1024.0, freeAfter / 1024.0 / 1024.0, cleanupResult.message());
 
-        return new ValidationResult(3, "Limpeza de Cache de RAM (purgeStandbyList)",
-                cleanupResult.success() ? ValidationStatus.PASSOU : ValidationStatus.FALHOU, details);
+            return new ValidationResult(3, label,
+                    cleanupResult.success() ? ValidationStatus.PASSOU : ValidationStatus.FALHOU, details);
+        });
     }
 
     private ValidationResult checkRamCleanupHistory() {
         try {
+            // Os 4 comandos acima + os 3 passos do pre-jogo gravam 7 linhas: 10 recentes cobrem todas.
             List<ActionHistoryRepository.HistoryEntry> recent = historyRepository.findRecent(10);
-            boolean found = recent.stream().anyMatch(h -> "memory_cleanup".equals(h.actionType()));
+            Set<String> recorded = recent.stream().filter(h -> "memory_cleanup".equals(h.actionType()))
+                    .map(ActionHistoryRepository.HistoryEntry::itemName).collect(Collectors.toSet());
+            List<String> expected = List.of("MemoryPurgeStandbyList", "MemoryEmptyWorkingSets",
+                    "MemoryFlushModifiedList", "MemoryPurgeLowPriorityStandbyList");
+            boolean found = recorded.containsAll(expected);
             return new ValidationResult(3, "Limpeza de RAM - registrada no historico (tipo memory_cleanup)",
                     found ? ValidationStatus.PASSOU : ValidationStatus.FALHOU,
-                    "Entrada tipo 'memory_cleanup' encontrada no historico recente: " + found);
+                    "Comandos de limpeza encontrados no historico recente: " + recorded
+                            + " (esperados: " + expected + ")");
         } catch (SQLException e) {
             return new ValidationResult(3, "Limpeza de RAM - registrada no historico (tipo memory_cleanup)",
                     ValidationStatus.FALHOU, "Erro ao consultar o historico de acoes: " + e.getMessage());

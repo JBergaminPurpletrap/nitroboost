@@ -3089,3 +3089,53 @@ O de Telemetria foi renumerado para **7b**, com nota explicando, e a referência
 Nenhum novo. Com este item fechado, **não há mais nenhum bug de código conhecido em aberto** no
 projeto — o que resta em `BLOCKERS.md` são limitações de ambiente/sistema operacional (itens 4, 13,
 15) e itens de validação manual pendentes da Fase 16.
+
+## 2026-12-11 — [RAM] Os 4 comandos "Empty" do RAMMap no painel, RAM livre real e Modo Pré-Jogo
+
+Sessão sem Administrador (máquina do trabalho). Tudo o que exige elevação ficou num roteiro para
+rodar em casa: `docs/roteiro-testes-elevados.md`.
+
+### O que mudou
+
+- **Os 4 comandos do RAMMap na interface.** `MemoryCleaner` tinha os 4 desde a Fase 10, mas o painel
+  só usava `purgeStandbyList`. Agora há um botão para cada um: Empty Standby List, Empty Working Sets,
+  Empty Modified Page List e Empty Priority 0 Standby List. Os 4 usam o mesmo fluxo (confirmação →
+  roda em thread de fundo → antes/depois) e ficam todos desabilitados enquanto um deles roda.
+- **🎮 Modo Pré-Jogo** (`MemoryCleaner.preGameCleanup()`): botão em destaque que roda Working Sets →
+  Modified → Standby, nessa ordem. Working Sets empurra memória dos processos para as listas Modified
+  e Standby, então essas precisam ser esvaziadas depois para a RAM sair como livre. Para no primeiro
+  passo que falhar e devolve o erro desse passo. Cada passo continua registrado no histórico
+  separadamente (3 linhas `memory_cleanup` por uso). O nome é "pré-jogo" para não confundir com o
+  item "Modo de Jogo" (Game Mode do Windows) que já existe no Diagnóstico.
+- **Bug corrigido: o antes/depois quase não mudava.** O painel mostrava `GlobalMemory.getAvailable()`
+  do OSHI, que é a memória *disponível*: para o Windows, ela já inclui a standby list. Esvaziar o
+  standby só move páginas de "standby" para "free", as duas dentro de "disponível", então a diferença
+  mostrada ficava perto de zero mesmo com a limpeza funcionando. Agora é usado
+  `MemoryCleaner.freeMemoryBytes()`, que lê o contador PDH `\Memory\Free & Zero Page List Bytes` (o
+  mesmo "Free" do RAMMap, sem exigir Administrador). Se a leitura falhar, devolve -1, e a tela avisa
+  em vez de mostrar um número errado.
+- **Autoteste da Fase 16 cobre os 5.** A seção 3 do `Fase16ValidationRunner` testava só
+  `purgeStandbyList` e media com o `getAvailable()`. Agora roda os 4 comandos e o Modo Pré-Jogo, cada
+  um como um item do relatório, medindo com `freeMemoryBytes()`. O check de histórico passou de
+  "existe alguma linha `memory_cleanup`" para "os 4 comandos aparecem no histórico". O item visual de
+  comparação passou a ser contra o RAMMap, não o Gerenciador de Tarefas, já que o Gerenciador também
+  mostra a memória "disponível".
+- **`scripts/jpackage-build.bat`:** `call mvnw.cmd` → `call .\mvnw.cmd`. Sem o `.\`, o script falha
+  quando `NoDefaultCurrentDirectoryInExePath` está definido, porque o `cmd` deixa de procurar programas
+  na pasta atual. Era o caso deste ambiente.
+- README atualizado (descrição do painel e contagem de testes).
+
+### Testes e build
+
+- `./mvnw.cmd test`: **99/99 passando** (98 anteriores + `MemoryCleanerFreeMemoryTest`, que lê o
+  contador PDH real e confere que o valor é positivo e menor que a RAM total).
+- `scripts\jpackage-build.bat`: gera `target\dist\NitroBoost\NitroBoost.exe` (154 MB com a JVM
+  embutida). O `.exe` abriu e ficou rodando 10 s sem cair. A janela não foi conferida visualmente.
+- **Não testado:** os 4 comandos e o Modo Pré-Jogo de verdade, porque precisam de Administrador.
+  Sem testes de unidade para `preGameCleanup()`, porque o resultado depende da elevação. Ele é coberto
+  pelo autoteste.
+
+### Próximo passo
+
+Rodar `docs/roteiro-testes-elevados.md` numa sessão elevada (PC de casa) e registrar o resultado em
+`TESTING.md` como "Rodada 3".

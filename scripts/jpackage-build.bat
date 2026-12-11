@@ -29,7 +29,7 @@ setlocal
 cd /d "%~dp0.."
 
 echo [1/3] Compilando e empacotando o projeto (mvnw package)...
-call mvnw.cmd -q clean package -DskipTests
+call .\mvnw.cmd -q clean package -DskipTests
 if errorlevel 1 (
     echo [ERRO] Falha ao compilar/empacotar o projeto. Abortando.
     exit /b 1
