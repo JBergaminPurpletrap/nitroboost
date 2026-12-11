@@ -6,6 +6,7 @@ import com.sun.jna.Library;
 import com.sun.jna.Native;
 import com.sun.jna.platform.win32.Advapi32;
 import com.sun.jna.platform.win32.Kernel32;
+import com.sun.jna.platform.win32.Pdh;
 import com.sun.jna.platform.win32.WinDef;
 import com.sun.jna.platform.win32.WinError;
 import com.sun.jna.platform.win32.WinNT;
@@ -93,6 +94,36 @@ public class MemoryCleaner {
     /** Mesmo efeito de {@link #purgeStandbyList()}, restrito a lista de prioridade mais baixa. */
     public MemoryCleanupResult purgeLowPriorityStandbyList() {
         return runCommand("MemoryPurgeLowPriorityStandbyList", MEMORY_PURGE_LOW_PRIORITY_STANDBY_LIST);
+    }
+
+    /**
+     * Memoria realmente livre (listas Free + Zero, o "Free" do RAMMap), em bytes, ou -1 se a
+     * leitura falhar. Diferente do "Disponivel" do OSHI/Gerenciador de Tarefas, que ja inclui a
+     * standby list - por isso o antes/depois de uma limpeza precisa deste numero para aparecer.
+     * Contador PDH "\Memory\Free & Zero Page List Bytes": nao exige Administrador.
+     */
+    public static long freeMemoryBytes() {
+        try {
+            WinNT.HANDLEByReference query = new WinNT.HANDLEByReference();
+            if (Pdh.INSTANCE.PdhOpenQuery(null, null, query) != WinError.ERROR_SUCCESS) {
+                return -1;
+            }
+            try {
+                WinNT.HANDLEByReference counter = new WinNT.HANDLEByReference();
+                Pdh.PDH_RAW_COUNTER raw = new Pdh.PDH_RAW_COUNTER();
+                if (Pdh.INSTANCE.PdhAddEnglishCounter(query.getValue(), "\\Memory\\Free & Zero Page List Bytes", null, counter) != WinError.ERROR_SUCCESS
+                        || Pdh.INSTANCE.PdhCollectQueryData(query.getValue()) != WinError.ERROR_SUCCESS
+                        || Pdh.INSTANCE.PdhGetRawCounterValue(counter.getValue(), null, raw) != WinError.ERROR_SUCCESS
+                        || raw.CStatus > 1) { // 0 = VALID_DATA, 1 = NEW_DATA; o resto e erro
+                    return -1;
+                }
+                return raw.FirstValue;
+            } finally {
+                Pdh.INSTANCE.PdhCloseQuery(query.getValue());
+            }
+        } catch (Throwable t) {
+            return -1;
+        }
     }
 
     private MemoryCleanupResult runCommand(String commandName, int commandValue) {

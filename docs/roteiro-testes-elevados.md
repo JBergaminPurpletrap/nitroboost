@@ -1,0 +1,109 @@
+# Roteiro de testes com Administrador
+
+Testes que não rodam sem elevação, para fazer no PC de casa. Está na ordem: do mais leve ao mais
+pesado e do que não muda nada ao que muda o sistema. Marque `[x]` conforme for passando e anote o
+que falhar na coluna de observação de `TESTING.md`.
+
+Estado de partida (2026-12-11): compila e **99/99 testes de unidade passam**, rodados sem
+Administrador. O que vem abaixo é o que esses testes não conseguem cobrir.
+
+---
+
+## 0. Preparar (5 min)
+
+- [ ] JDK 21 ou mais novo instalado (`java -version`)
+- [ ] `git pull` na pasta do projeto
+- [ ] Abrir o PowerShell **como Administrador** (clique direito → "Executar como administrador")
+- [ ] Confirmar elevação: `whoami /groups | findstr /i "S-1-5-32-544"` → tem que aparecer `Enabled`
+- [ ] `.\mvnw.cmd test` → tem que dar 99/99 também nessa máquina
+- [ ] Abrir o app: `.\mvnw.cmd clean javafx:run`
+
+## 1. Limpeza de RAM: os 4 botões novos (10 min) ⭐ novo
+
+O painel agora tem os 4 comandos do menu "Empty" do RAMMap, e o antes/depois mostra a RAM
+**livre** (o "Free" do RAMMap), não a "disponível" (que já contava o cache e por isso quase não mudava).
+
+Deixe o **RAMMap** aberto ao lado (aba "Use Counts", linhas *Standby*, *Modified* e *Free*). Aperte F5
+nele antes e depois de cada botão.
+
+| Botão | O que deve acontecer no RAMMap | OK? | Observação |
+|---|---|---|---|
+| EMPTY STANDBY LIST | *Standby* cai para perto de zero, *Free* sobe muito | [ ] | |
+| EMPTY WORKING SETS | Memória dos processos (*Active*) cai, *Standby*/*Modified* sobem | [ ] | |
+| EMPTY MODIFIED PAGE LIST | *Modified* cai para perto de zero | [ ] | |
+| EMPTY PRIORITY 0 STANDBY | Só a prioridade 0 do standby zera (aba "Priority Summary") | [ ] | |
+
+Para cada botão:
+- [ ] Aparece a confirmação com o nome do comando certo
+- [ ] Os 4 botões ficam desabilitados enquanto roda e voltam depois, sem travar a interface
+- [ ] A mensagem mostra `RAM livre: X MB -> Y MB (+Z MB)` com Y maior que X no Standby List
+- [ ] O número do app bate (mais ou menos) com o *Free* do RAMMap
+
+Teste extra que **vale a pena**: rodar Working Sets e logo depois Standby List. Essa é a combinação
+que mais libera RAM livre.
+
+- [ ] Histórico: as 4 limpezas aparecem com tipo `memory_cleanup` e **sem** botão de reverter (é o esperado)
+
+Se algum botão der "Falha: ... NTSTATUS 0x...", anote o código: `0xc0000061` = falta privilégio
+(o app não está elevado de verdade), `0xc0000003` = comando não suportado nessa versão do Windows.
+
+## 2. Autoteste automático (5 min, ou 30-40 min com SFC/DISM)
+
+Tela **Reparo do Sistema** → seção **Autoteste (Fase 16)**. Ele testa sozinho e reverte o que mudar:
+elevação, limpeza de RAM, serviços, registro, startup, bloqueio, histórico, Copilot, telemetria de
+GPU, rede (DNS/ARP/IP), Modo de Jogo e taxa da tela.
+
+- [ ] 1ª rodada **sem** marcar "Incluir SFC/DISM completo" → baixar o relatório (botão abaixo do autoteste)
+- [ ] Todos os itens automáticos em verde. O que vier "manual/visual" é para conferir nas seções 3-6
+- [ ] (opcional, demora) 2ª rodada **com** SFC/DISM marcado → baixar o relatório de novo
+
+Guarde os relatórios. São a evidência para colar em `TESTING.md`.
+
+## 3. Conferência visual (10 min)
+
+- [ ] Tema Carbono & Verde Turbo certo (fundo preto carbono, verde neon)
+- [ ] Velocímetro e gráfico de CPU/RAM atualizam a cada ~2s sem travar
+- [ ] "ESCANEAR SISTEMA": a barra de progresso anda suave, sem pular de 0% para 100%
+- [ ] Todas as telas da barra lateral abrem sem erro: Painel, Resultados, Diagnóstico, Reparo, BIOS/Drivers, Histórico, Tutoriais
+
+## 4. Ações que mudam o Windows, conferidas por fora do app (15 min)
+
+O autoteste já faz aplicar/reverter. Aqui é olhar **no próprio Windows** se mudou de verdade.
+
+- [ ] **Modo de Jogo:** ver o estado em Configurações → Jogos → Modo de Jogo. Se estiver desligado, o
+      Diagnóstico tem que oferecer **"Ativar Modo de Jogo"**. Aplicar → no Windows ficou **ligado**? → Reverter → voltou?
+- [ ] **Copilot:** `Get-AppxPackage *Copilot*` (tem pacote separado?). Desativar → o ícone some da barra de tarefas? → Reverter → volta?
+- [ ] **GPU:** a varredura mostra os serviços certos da sua placa (NVIDIA: `NvTelemetryContainer`).
+      Desativar/reverter **só** o de telemetria. ⚠️ **Não mexer** em `NVDisplay.ContainerLocalSystem` (afeta overlay/G-SYNC).
+      O painel da NVIDIA/AMD continua abrindo depois?
+- [ ] **Taxa da tela:** a taxa atual e a máxima do app batem com Configurações → Tela → Exibição avançada.
+      "Abrir Configurações de Tela" abre a tela certa?
+- [ ] **Bloqueio:** bloquear um item qualquer → tentar aplicar → tem que ser recusado → desbloquear
+
+## 5. Reparo do sistema e de rede (30-40 min, o mais pesado)
+
+Faça por último. O SFC/DISM demora e usa muito disco.
+
+- [ ] "Verificar e Reparar Sistema": o log ao vivo mostra **DISM primeiro, depois SFC**
+- [ ] A barra de progresso segue o percentual real (não fica parada em 0%)
+- [ ] Os outros botões ficam desabilitados durante a execução
+- [ ] O resultado final (nenhum problema / corrigido / não corrigiu tudo) bate com o que o log bruto diz
+- [ ] Rede: "Limpar Cache de DNS" roda e volta sem travar
+- [ ] Rede: "Renovar IP" avisa antes que a conexão vai cair por um instante
+- [ ] ⚠️ **Winsock Reset / TCP-IP Reset:** só teste se puder reiniciar o PC logo em seguida. Se pular, anote "não testado", não "falha"
+
+## 6. Executável empacotado (15 min)
+
+- [ ] `scripts\jpackage-build.bat` gera `target\dist\NitroBoost\NitroBoost.exe` sem erro
+- [ ] `run-as-admin.bat` pede o UAC e abre o app já elevado
+- [ ] Repetir pelo `.exe` a seção 1 (os 4 botões de RAM) e a seção 3, para ver se o empacotamento não quebrou nada
+
+---
+
+## Depois de testar
+
+- [ ] Colar os resultados em `TESTING.md` numa seção nova "Rodada 3 — Administrador (data)"
+- [ ] O que falhar de verdade vira um item novo em `BLOCKERS.md`
+- [ ] Resumo em `PROGRESS.md`
+
+Ou só me mande os relatórios do autoteste e as anotações que eu atualizo esses três arquivos.

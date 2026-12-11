@@ -28,7 +28,10 @@ import oshi.hardware.CentralProcessor;
 import oshi.hardware.GlobalMemory;
 import oshi.hardware.HardwareAbstractionLayer;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.Executors;
+import java.util.function.Supplier;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
@@ -68,7 +71,7 @@ public class DashboardView extends BorderPane {
     private final Label gaugeValueLabel;
 
     private final MemoryCleaner memoryCleaner;
-    private final Button cleanRamButton = new Button("🧹 LIMPAR CACHE DE RAM AGORA");
+    private final List<Button> cleanRamButtons = new ArrayList<>();
     private final Label cleanRamResultLabel = new Label("");
     private final ProgressIndicator cleanRamProgress = new ProgressIndicator();
 
@@ -131,13 +134,25 @@ public class DashboardView extends BorderPane {
         Label title = new Label("LIMPEZA DE RAM (ESTILO RAMMAP)");
         title.getStyleClass().add("subtitle-hud");
 
-        Label description = new Label("Libera memoria em cache (\"standby list\") que o Windows guarda por "
-                + "precaucao, sem apagar nenhum arquivo ou configuracao - uma acao pontual, sem historico para reverter.");
+        Label description = new Label("Os mesmos comandos do menu \"Empty\" do RAMMap: liberam memoria em cache que o "
+                + "Windows guarda por precaucao, sem apagar nenhum arquivo ou configuracao - acoes pontuais, sem "
+                + "historico para reverter. O resultado mostra a RAM realmente livre (o \"Free\" do RAMMap).");
         description.getStyleClass().add("text-secondary");
         description.setWrapText(true);
 
-        cleanRamButton.getStyleClass().add("btn-turbo");
-        cleanRamButton.setOnAction(e -> onCleanRamClicked());
+        HBox buttonRow = new HBox(8,
+                cleanRamButton("🧹 EMPTY STANDBY LIST", "Empty Standby List",
+                        "Libera o cache de arquivos (standby list) que o Windows guarda por precaucao.",
+                        memoryCleaner::purgeStandbyList),
+                cleanRamButton("EMPTY WORKING SETS", "Empty Working Sets",
+                        "Forca todos os processos a devolver a memoria fisica que nao estao usando agora.",
+                        memoryCleaner::emptyWorkingSets),
+                cleanRamButton("EMPTY MODIFIED PAGE LIST", "Empty Modified Page List",
+                        "Grava em disco as paginas modificadas pendentes e libera a memoria delas.",
+                        memoryCleaner::flushModifiedPageList),
+                cleanRamButton("EMPTY PRIORITY 0 STANDBY", "Empty Priority 0 Standby List",
+                        "Libera so a parte de prioridade mais baixa do cache (a menos usada).",
+                        memoryCleaner::purgeLowPriorityStandbyList));
 
         cleanRamResultLabel.getStyleClass().add("text-secondary");
 
@@ -147,39 +162,48 @@ public class DashboardView extends BorderPane {
         cleanRamProgress.setVisible(false);
         cleanRamProgress.setManaged(false);
 
-        HBox actionRow = new HBox(16, cleanRamButton, cleanRamProgress, cleanRamResultLabel);
-        actionRow.setAlignment(Pos.CENTER_LEFT);
+        cleanRamResultLabel.setWrapText(true);
+        HBox resultRow = new HBox(16, cleanRamProgress, cleanRamResultLabel);
+        resultRow.setAlignment(Pos.CENTER_LEFT);
 
-        VBox box = new VBox(6, title, description, actionRow);
+        VBox box = new VBox(6, title, description, buttonRow, resultRow);
         box.getStyleClass().add("card");
         box.setPadding(new Insets(16));
         return box;
     }
 
-    private void onCleanRamClicked() {
+    private Button cleanRamButton(String text, String commandName, String explanation,
+                                  Supplier<MemoryCleaner.MemoryCleanupResult> command) {
+        Button button = new Button(text);
+        button.getStyleClass().add("btn-turbo");
+        button.setOnAction(e -> onCleanRamClicked(commandName, explanation, command));
+        cleanRamButtons.add(button);
+        return button;
+    }
+
+    private void onCleanRamClicked(String commandName, String explanation,
+                                   Supplier<MemoryCleaner.MemoryCleanupResult> command) {
         Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
-        confirm.setTitle("Limpar cache de RAM");
-        confirm.setHeaderText("Limpar cache de RAM agora?");
-        confirm.setContentText("Isso libera memoria em cache que o Windows guarda por precaucao. E seguro, mas "
-                + "o ganho e temporario e pode causar uma pequena lentidao momentanea logo depois, enquanto o "
-                + "Windows rele do disco o que foi descartado.");
+        confirm.setTitle("Limpar RAM - " + commandName);
+        confirm.setHeaderText("Rodar \"" + commandName + "\" agora?");
+        confirm.setContentText(explanation + " E seguro, mas o ganho e temporario e pode causar uma pequena "
+                + "lentidao momentanea logo depois, enquanto o Windows rele do disco o que foi descartado.");
         if (confirm.showAndWait().filter(b -> b == ButtonType.OK).isEmpty()) {
             return;
         }
 
-        cleanRamButton.setDisable(true);
+        cleanRamButtons.forEach(b -> b.setDisable(true));
         cleanRamProgress.setVisible(true);
         cleanRamProgress.setManaged(true);
         cleanRamResultLabel.getStyleClass().removeAll("text-danger", "text-success");
         cleanRamResultLabel.setText("Limpando...");
 
-        long freeBefore = memory.getAvailable();
-
         // Chamada nativa (JNA -> NtSetSystemInformation) pode levar um instante e nunca deve
         // rodar na JavaFX Application Thread - mesmo padrao ja usado em ScanResultsView/ItemDetailView.
         Thread thread = new Thread(() -> {
-            MemoryCleaner.MemoryCleanupResult result = memoryCleaner.purgeStandbyList();
-            long freeAfter = memory.getAvailable();
+            long freeBefore = MemoryCleaner.freeMemoryBytes();
+            MemoryCleaner.MemoryCleanupResult result = command.get();
+            long freeAfter = MemoryCleaner.freeMemoryBytes();
             Platform.runLater(() -> showCleanRamResult(result, freeBefore, freeAfter));
         }, "nitroboost-memory-cleanup");
         thread.setDaemon(true);
@@ -187,7 +211,7 @@ public class DashboardView extends BorderPane {
     }
 
     private void showCleanRamResult(MemoryCleaner.MemoryCleanupResult result, long freeBefore, long freeAfter) {
-        cleanRamButton.setDisable(false);
+        cleanRamButtons.forEach(b -> b.setDisable(false));
         cleanRamProgress.setVisible(false);
         cleanRamProgress.setManaged(false);
         cleanRamResultLabel.getStyleClass().removeAll("text-danger", "text-success");
@@ -195,7 +219,9 @@ public class DashboardView extends BorderPane {
 
         double beforeMb = freeBefore / 1024.0 / 1024.0;
         double afterMb = freeAfter / 1024.0 / 1024.0;
-        if (result.success()) {
+        if (result.success() && (freeBefore < 0 || freeAfter < 0)) {
+            cleanRamResultLabel.setText(result.message() + " (nao foi possivel ler a RAM livre para comparar)");
+        } else if (result.success()) {
             cleanRamResultLabel.setText(String.format("RAM livre: %.0f MB -> %.0f MB (%+.0f MB). %s",
                     beforeMb, afterMb, afterMb - beforeMb, result.message()));
         } else {
