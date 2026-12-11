@@ -140,6 +140,12 @@ public class DashboardView extends BorderPane {
         description.getStyleClass().add("text-secondary");
         description.setWrapText(true);
 
+        Button preGameButton = cleanRamButton("🎮 MODO PRÉ-JOGO", "Modo Pre-Jogo",
+                "Libera o maximo de RAM antes de abrir um jogo: esvazia os Working Sets, grava e libera a "
+                        + "Modified Page List e por fim esvazia a Standby List, nessa ordem.",
+                memoryCleaner::preGameCleanup);
+        preGameButton.setStyle("-fx-font-size: 16px; -fx-padding: 10 28;");
+
         HBox buttonRow = new HBox(8,
                 cleanRamButton("🧹 EMPTY STANDBY LIST", "Empty Standby List",
                         "Libera o cache de arquivos (standby list) que o Windows guarda por precaucao.",
@@ -166,7 +172,10 @@ public class DashboardView extends BorderPane {
         HBox resultRow = new HBox(16, cleanRamProgress, cleanRamResultLabel);
         resultRow.setAlignment(Pos.CENTER_LEFT);
 
-        VBox box = new VBox(6, title, description, buttonRow, resultRow);
+        Label advanced = new Label("Comandos individuais:");
+        advanced.getStyleClass().add("text-secondary");
+
+        VBox box = new VBox(6, title, description, preGameButton, advanced, buttonRow, resultRow);
         box.getStyleClass().add("card");
         box.setPadding(new Insets(16));
         return box;

@@ -91,6 +91,24 @@ public class MemoryCleaner {
         return runCommand("MemoryPurgeStandbyList", MEMORY_PURGE_STANDBY_LIST);
     }
 
+    /**
+     * "Modo pre-jogo": libera o maximo de RAM antes de abrir um jogo. A ordem importa - Working
+     * Sets empurra memoria dos processos para as listas Modified/Standby, entao essas sao
+     * esvaziadas depois. Para no primeiro passo que falhar (ex: sem Administrador).
+     */
+    public MemoryCleanupResult preGameCleanup() {
+        MemoryCleanupResult result = emptyWorkingSets();
+        if (result.success()) {
+            result = flushModifiedPageList();
+        }
+        if (result.success()) {
+            result = purgeStandbyList();
+        }
+        return result.success()
+                ? new MemoryCleanupResult(true, "Modo pre-jogo concluido (Working Sets + Modified + Standby).")
+                : result;
+    }
+
     /** Mesmo efeito de {@link #purgeStandbyList()}, restrito a lista de prioridade mais baixa. */
     public MemoryCleanupResult purgeLowPriorityStandbyList() {
         return runCommand("MemoryPurgeLowPriorityStandbyList", MEMORY_PURGE_LOW_PRIORITY_STANDBY_LIST);

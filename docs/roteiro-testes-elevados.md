@@ -39,8 +39,13 @@ Para cada botão:
 - [ ] A mensagem mostra `RAM livre: X MB -> Y MB (+Z MB)` com Y maior que X no Standby List
 - [ ] O número do app bate (mais ou menos) com o *Free* do RAMMap
 
-Teste extra que **vale a pena**: rodar Working Sets e logo depois Standby List. Essa é a combinação
-que mais libera RAM livre.
+**🎮 MODO PRÉ-JOGO** (botão grande, acima dos 4): roda Working Sets → Modified → Standby, nessa ordem.
+
+- [ ] Abrir umas abas do navegador/apps pesados, anotar o *Free* do RAMMap, clicar em MODO PRÉ-JOGO
+- [ ] Mensagem "Modo pre-jogo concluido", com a RAM livre subindo **mais** do que com o Standby List sozinho
+- [ ] No RAMMap: *Active*, *Modified* e *Standby* caem, *Free* sobe muito
+- [ ] Histórico: aparecem 3 linhas (`MemoryEmptyWorkingSets`, `MemoryFlushModifiedList`, `MemoryPurgeStandbyList`)
+- [ ] Abrir um jogo logo depois: abre normal? (pode ter 1-2s de lentidão no começo, porque o Windows recarrega o que foi tirado)
 
 - [ ] Histórico: as 4 limpezas aparecem com tipo `memory_cleanup` e **sem** botão de reverter (é o esperado)
 
