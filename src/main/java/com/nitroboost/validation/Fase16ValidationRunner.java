@@ -120,12 +120,14 @@ public class Fase16ValidationRunner {
         runSection1Visual(results, listener);
         runSection2WriteActions(results, listener);
 
+        long historyIdBeforeRam = lastHistoryId();
         ramCheck(results, listener, "Limpeza de RAM - Empty Standby List", memoryCleaner::purgeStandbyList);
         ramCheck(results, listener, "Limpeza de RAM - Empty Working Sets", memoryCleaner::emptyWorkingSets);
         ramCheck(results, listener, "Limpeza de RAM - Empty Modified Page List", memoryCleaner::flushModifiedPageList);
         ramCheck(results, listener, "Limpeza de RAM - Empty Priority 0 Standby List", memoryCleaner::purgeLowPriorityStandbyList);
         ramCheck(results, listener, "Limpeza de RAM - Modo Pre-Jogo (Working Sets + Modified + Standby)", memoryCleaner::preGameCleanup);
-        runCheck(results, listener, 3, "Limpeza de RAM - registrada no historico (tipo memory_cleanup)", this::checkRamCleanupHistory);
+        runCheck(results, listener, 3, "Limpeza de RAM - registrada no historico (tipo memory_cleanup)",
+                () -> checkRamCleanupHistory(historyIdBeforeRam));
         runCheck(results, listener, 3, "UI nao trava durante a limpeza de RAM", () -> visualOnly(3,
                 "UI nao trava durante a limpeza de RAM (indicador aparece/some)",
                 "Confirme visualmente na tela: o indicador indeterminado deve aparecer durante a limpeza e "
@@ -386,43 +388,60 @@ public class Fase16ValidationRunner {
 
     private void ramCheck(List<ValidationResult> results, Listener listener, String label,
                           Supplier<MemoryCleaner.MemoryCleanupResult> command) {
-        runCheck(results, listener, 3, label, () -> {
-            long freeBefore = MemoryCleaner.freeMemoryBytes();
-            MemoryCleaner.MemoryCleanupResult cleanupResult = command.get();
-            long freeAfter = MemoryCleaner.freeMemoryBytes();
-
-            boolean readFailed = freeBefore < 0 || freeAfter < 0;
-            String details = readFailed
-                    ? "RAM livre (Free do RAMMap): indisponivel (falha ao ler o contador PDH) | resultado: "
-                            + cleanupResult.message()
-                    : String.format(Locale.ROOT,
-                            "RAM livre (Free do RAMMap) antes: %.1f MB | depois: %.1f MB | resultado: %s",
-                            freeBefore / 1024.0 / 1024.0, freeAfter / 1024.0 / 1024.0, cleanupResult.message());
-
-            // Comando ok mas sem leitura de RAM: nao da para afirmar que passou - confirmar no RAMMap.
-            ValidationStatus status = !cleanupResult.success() ? ValidationStatus.FALHOU
-                    : readFailed ? ValidationStatus.REQUER_CONFIRMACAO_VISUAL : ValidationStatus.PASSOU;
-            return new ValidationResult(3, label, status, details);
-        });
+        runCheck(results, listener, 3, label, () -> ramCheckResult(label, command));
     }
 
-    private ValidationResult checkRamCleanupHistory() {
+    static ValidationResult ramCheckResult(String label, Supplier<MemoryCleaner.MemoryCleanupResult> command) {
+        long freeBefore = MemoryCleaner.freeMemoryBytes();
+        MemoryCleaner.MemoryCleanupResult cleanupResult = command.get();
+        long freeAfter = MemoryCleaner.freeMemoryBytes();
+
+        boolean readFailed = freeBefore < 0 || freeAfter < 0;
+        String details = readFailed
+                ? "RAM livre (Free do RAMMap): indisponivel (falha ao ler o contador PDH) | resultado: "
+                        + cleanupResult.message()
+                : String.format(Locale.ROOT,
+                        "RAM livre (Free do RAMMap) antes: %.1f MB | depois: %.1f MB | resultado: %s",
+                        freeBefore / 1024.0 / 1024.0, freeAfter / 1024.0 / 1024.0, cleanupResult.message());
+
+        // Comando ok mas sem leitura de RAM: nao da para afirmar que passou - confirmar no RAMMap.
+        ValidationStatus status = !cleanupResult.success() ? ValidationStatus.FALHOU
+                : readFailed ? ValidationStatus.REQUER_CONFIRMACAO_VISUAL : ValidationStatus.PASSOU;
+        return new ValidationResult(3, label, status, details);
+    }
+
+    /** Id da linha mais recente do historico, ou 0 se vazio/erro (ai a checagem considera tudo). */
+    private long lastHistoryId() {
         try {
-            // Os 4 comandos acima + os 3 passos do pre-jogo gravam 7 linhas: 10 recentes cobrem todas.
-            List<ActionHistoryRepository.HistoryEntry> recent = historyRepository.findRecent(10);
-            Set<String> recorded = recent.stream().filter(h -> "memory_cleanup".equals(h.actionType()))
-                    .map(ActionHistoryRepository.HistoryEntry::itemName).collect(Collectors.toSet());
-            List<String> expected = List.of("MemoryPurgeStandbyList", "MemoryEmptyWorkingSets",
-                    "MemoryFlushModifiedList", "MemoryPurgeLowPriorityStandbyList");
-            boolean found = recorded.containsAll(expected);
-            return new ValidationResult(3, "Limpeza de RAM - registrada no historico (tipo memory_cleanup)",
-                    found ? ValidationStatus.PASSOU : ValidationStatus.FALHOU,
-                    "Comandos de limpeza encontrados no historico recente: " + recorded
-                            + " (esperados: " + expected + ")");
+            return historyRepository.findRecent(1).stream().mapToLong(ActionHistoryRepository.HistoryEntry::id)
+                    .findFirst().orElse(0);
+        } catch (SQLException e) {
+            return 0;
+        }
+    }
+
+    private ValidationResult checkRamCleanupHistory(long historyIdBeforeRam) {
+        try {
+            // 200 com folga: a secao de RAM grava ~7 linhas; o filtro por id e que delimita a janela.
+            return ramHistoryResult(historyRepository.findRecent(200), historyIdBeforeRam);
         } catch (SQLException e) {
             return new ValidationResult(3, "Limpeza de RAM - registrada no historico (tipo memory_cleanup)",
                     ValidationStatus.FALHOU, "Erro ao consultar o historico de acoes: " + e.getMessage());
         }
+    }
+
+    /** Passa se os 4 comandos aparecem com sucesso em linhas gravadas depois de {@code afterId}. */
+    static ValidationResult ramHistoryResult(List<ActionHistoryRepository.HistoryEntry> recent, long afterId) {
+        Set<String> recorded = recent.stream()
+                .filter(h -> h.id() > afterId && h.success() && "memory_cleanup".equals(h.actionType()))
+                .map(ActionHistoryRepository.HistoryEntry::itemName).collect(Collectors.toSet());
+        List<String> expected = List.of(MemoryCleaner.PURGE_STANDBY_LIST, MemoryCleaner.EMPTY_WORKING_SETS,
+                MemoryCleaner.FLUSH_MODIFIED_LIST, MemoryCleaner.PURGE_LOW_PRIORITY_STANDBY_LIST);
+        boolean found = recorded.containsAll(expected);
+        return new ValidationResult(3, "Limpeza de RAM - registrada no historico (tipo memory_cleanup)",
+                found ? ValidationStatus.PASSOU : ValidationStatus.FALHOU,
+                "Comandos de limpeza com sucesso gravados nesta rodada: " + recorded
+                        + " (esperados: " + expected + ")");
     }
 
     // ------------------------------------------------------------------

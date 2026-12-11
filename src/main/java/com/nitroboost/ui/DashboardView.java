@@ -140,24 +140,27 @@ public class DashboardView extends BorderPane {
         description.getStyleClass().add("text-secondary");
         description.setWrapText(true);
 
-        Button preGameButton = cleanRamButton("🎮 MODO PRÉ-JOGO", "Modo Pre-Jogo",
-                "Libera o maximo de RAM antes de abrir um jogo: esvazia os Working Sets, grava e libera a "
+        Button preGameButton = cleanRamButton("🎮 MODO PRÉ-JOGO", "Modo Pré-Jogo",
+                "Libera o máximo de RAM antes de abrir um jogo: esvazia os Working Sets, grava e libera a "
                         + "Modified Page List e por fim esvazia a Standby List, nessa ordem.",
                 memoryCleaner::preGameCleanup);
         preGameButton.setStyle("-fx-font-size: 16px; -fx-padding: 10 28;");
 
+        // Nome do comando (2o argumento) fica como no menu "Empty" do RAMMap, para quem compara os dois.
         HBox buttonRow = new HBox(8,
-                cleanRamButton("🧹 EMPTY STANDBY LIST", "Empty Standby List",
-                        "Libera o cache de arquivos (standby list) que o Windows guarda por precaucao.",
+                cleanRamButton("🧹 ESVAZIAR STANDBY", "Empty Standby List",
+                        "Libera o cache de arquivos (standby list) que o Windows guarda por precaução.",
                         memoryCleaner::purgeStandbyList),
-                cleanRamButton("EMPTY WORKING SETS", "Empty Working Sets",
-                        "Forca todos os processos a devolver a memoria fisica que nao estao usando agora.",
+                cleanRamButton("ESVAZIAR WORKING SETS", "Empty Working Sets",
+                        "Força todos os processos a devolver a memória física que não estão usando agora. "
+                                + "Essa memória vai para o cache (Standby/Modified), não para a RAM livre.",
                         memoryCleaner::emptyWorkingSets),
-                cleanRamButton("EMPTY MODIFIED PAGE LIST", "Empty Modified Page List",
-                        "Grava em disco as paginas modificadas pendentes e libera a memoria delas.",
+                cleanRamButton("ESVAZIAR MODIFIED", "Empty Modified Page List",
+                        "Grava em disco as páginas modificadas pendentes. Elas passam para o cache (Standby), "
+                                + "não para a RAM livre.",
                         memoryCleaner::flushModifiedPageList),
-                cleanRamButton("EMPTY PRIORITY 0 STANDBY", "Empty Priority 0 Standby List",
-                        "Libera so a parte de prioridade mais baixa do cache (a menos usada).",
+                cleanRamButton("ESVAZIAR STANDBY (PRIORIDADE 0)", "Empty Priority 0 Standby List",
+                        "Libera só a parte de prioridade mais baixa do cache (a menos usada).",
                         memoryCleaner::purgeLowPriorityStandbyList));
 
         cleanRamResultLabel.getStyleClass().add("text-secondary");
@@ -172,7 +175,9 @@ public class DashboardView extends BorderPane {
         HBox resultRow = new HBox(16, cleanRamProgress, cleanRamResultLabel);
         resultRow.setAlignment(Pos.CENTER_LEFT);
 
-        Label advanced = new Label("Comandos individuais:");
+        Label advanced = new Label("Comandos individuais (opcionais: o Modo Pré-Jogo já roda Working Sets, "
+                + "Modified e Standby, nessa ordem):");
+        advanced.setWrapText(true);
         advanced.getStyleClass().add("text-secondary");
 
         VBox box = new VBox(6, title, description, preGameButton, advanced, buttonRow, resultRow);
@@ -210,8 +215,15 @@ public class DashboardView extends BorderPane {
         // Chamada nativa (JNA -> NtSetSystemInformation) pode levar um instante e nunca deve
         // rodar na JavaFX Application Thread - mesmo padrao ja usado em ScanResultsView/ItemDetailView.
         Thread thread = new Thread(() -> {
-            long freeBefore = MemoryCleaner.freeMemoryBytes();
-            MemoryCleaner.MemoryCleanupResult result = command.get();
+            long freeBefore = MemoryCleaner.freeMemoryBytes(); // nunca lanca: -1 em falha
+            MemoryCleaner.MemoryCleanupResult attempt;
+            try {
+                attempt = command.get();
+            } catch (Throwable t) {
+                // Sem isto os botoes ficariam desabilitados para sempre se o comando lancasse.
+                attempt = new MemoryCleaner.MemoryCleanupResult(false, "Erro inesperado ao limpar a RAM: " + t);
+            }
+            MemoryCleaner.MemoryCleanupResult result = attempt;
             long freeAfter = MemoryCleaner.freeMemoryBytes();
             Platform.runLater(() -> showCleanRamResult(result, freeBefore, freeAfter));
         }, "nitroboost-memory-cleanup");
@@ -224,17 +236,26 @@ public class DashboardView extends BorderPane {
         cleanRamProgress.setVisible(false);
         cleanRamProgress.setManaged(false);
         cleanRamResultLabel.getStyleClass().removeAll("text-danger", "text-success");
-        cleanRamResultLabel.getStyleClass().add(result.success() ? "text-success" : "text-danger");
-
         double beforeMb = freeBefore / 1024.0 / 1024.0;
         double afterMb = freeAfter / 1024.0 / 1024.0;
-        if (result.success() && (freeBefore < 0 || freeAfter < 0)) {
-            cleanRamResultLabel.setText(result.message() + " (nao foi possivel ler a RAM livre para comparar)");
-        } else if (result.success()) {
-            cleanRamResultLabel.setText(String.format("RAM livre: %.0f MB -> %.0f MB (%+.0f MB). %s",
+        if (!result.success()) {
+            cleanRamResultLabel.getStyleClass().add("text-danger");
+            cleanRamResultLabel.setText("Falha: " + result.message());
+        } else if (freeBefore < 0 || freeAfter < 0) {
+            cleanRamResultLabel.getStyleClass().add("text-success");
+            cleanRamResultLabel.setText("Limpeza feita. " + result.message()
+                    + " Só não foi possível ler a RAM livre para mostrar o antes/depois.");
+        } else if (afterMb - beforeMb < 1) {
+            // Working Sets/Modified mandam a memoria para o cache (Standby), nao para a lista livre:
+            // verde aqui pareceria que a limpeza "piorou" a RAM. Fica no estilo neutro.
+            cleanRamResultLabel.setText(String.format("RAM livre: %.0f MB -> %.0f MB (%+.0f MB). %s "
+                            + "A RAM livre não subiu: a memória foi para o cache (Standby). Para liberar de vez, "
+                            + "use o Modo Pré-Jogo ou Esvaziar Standby.",
                     beforeMb, afterMb, afterMb - beforeMb, result.message()));
         } else {
-            cleanRamResultLabel.setText("Falha: " + result.message());
+            cleanRamResultLabel.getStyleClass().add("text-success");
+            cleanRamResultLabel.setText(String.format("RAM livre: %.0f MB -> %.0f MB (%+.0f MB). %s",
+                    beforeMb, afterMb, afterMb - beforeMb, result.message()));
         }
     }
 

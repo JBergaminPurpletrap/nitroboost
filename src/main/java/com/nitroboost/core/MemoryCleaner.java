@@ -51,6 +51,15 @@ public class MemoryCleaner {
     private static final int MEMORY_PURGE_STANDBY_LIST = 4;
     private static final int MEMORY_PURGE_LOW_PRIORITY_STANDBY_LIST = 5;
 
+    /** Nomes gravados em actions_history (item_name); o autoteste da Fase 16 procura por eles. */
+    public static final String EMPTY_WORKING_SETS = "MemoryEmptyWorkingSets";
+    public static final String FLUSH_MODIFIED_LIST = "MemoryFlushModifiedList";
+    public static final String PURGE_STANDBY_LIST = "MemoryPurgeStandbyList";
+    public static final String PURGE_LOW_PRIORITY_STANDBY_LIST = "MemoryPurgeLowPriorityStandbyList";
+
+    private static final String RUN_AS_ADMIN_HINT = "Feche o NITRO BOOST e abra de novo como Administrador: "
+            + "pelo run-as-admin.bat, ou clique direito no atalho/NitroBoost.exe > \"Executar como administrador\".";
+
     private static final String SE_PROFILE_SINGLE_PROCESS_PRIVILEGE = "SeProfileSingleProcessPrivilege";
     private static final String SE_INCREASE_QUOTA_PRIVILEGE = "SeIncreaseQuotaPrivilege";
 
@@ -74,12 +83,12 @@ public class MemoryCleaner {
 
     /** Forca processos a devolver memoria fisica nao essencial ao sistema (MemoryEmptyWorkingSets). */
     public MemoryCleanupResult emptyWorkingSets() {
-        return runCommand("MemoryEmptyWorkingSets", MEMORY_EMPTY_WORKING_SETS);
+        return runCommand(EMPTY_WORKING_SETS, MEMORY_EMPTY_WORKING_SETS);
     }
 
     /** Grava em disco paginas modificadas pendentes e libera a memoria delas (MemoryFlushModifiedList). */
     public MemoryCleanupResult flushModifiedPageList() {
-        return runCommand("MemoryFlushModifiedList", MEMORY_FLUSH_MODIFIED_LIST);
+        return runCommand(FLUSH_MODIFIED_LIST, MEMORY_FLUSH_MODIFIED_LIST);
     }
 
     /**
@@ -88,7 +97,7 @@ public class MemoryCleaner {
      * de limpeza na UI (ver {@code ui/DashboardView}).
      */
     public MemoryCleanupResult purgeStandbyList() {
-        return runCommand("MemoryPurgeStandbyList", MEMORY_PURGE_STANDBY_LIST);
+        return runCommand(PURGE_STANDBY_LIST, MEMORY_PURGE_STANDBY_LIST);
     }
 
     /**
@@ -106,14 +115,14 @@ public class MemoryCleaner {
             result = purgeStandbyList();
         }
         return result.success()
-                ? new MemoryCleanupResult(true, "Modo pre-jogo concluido (Working Sets + Modified + Standby).")
-                : new MemoryCleanupResult(false, "Modo pre-jogo interrompido no meio (os passos anteriores ja "
+                ? new MemoryCleanupResult(true, "Modo Pré-Jogo concluído (Working Sets + Modified + Standby).")
+                : new MemoryCleanupResult(false, "Modo Pré-Jogo interrompido no meio (os passos anteriores já "
                         + "rodaram). " + result.message());
     }
 
     /** Mesmo efeito de {@link #purgeStandbyList()}, restrito a lista de prioridade mais baixa. */
     public MemoryCleanupResult purgeLowPriorityStandbyList() {
-        return runCommand("MemoryPurgeLowPriorityStandbyList", MEMORY_PURGE_LOW_PRIORITY_STANDBY_LIST);
+        return runCommand(PURGE_LOW_PRIORITY_STANDBY_LIST, MEMORY_PURGE_LOW_PRIORITY_STANDBY_LIST);
     }
 
     /**
@@ -156,9 +165,8 @@ public class MemoryCleaner {
             }
 
             if (privilegeError != null) {
-                result = new MemoryCleanupResult(false, "Nao foi possivel habilitar um privilegio necessario para "
-                        + "limpar a RAM (" + privilegeError + "). O NITRO BOOST precisa estar rodando como "
-                        + "Administrador para usar este recurso.");
+                result = new MemoryCleanupResult(false, "Não foi possível habilitar um privilégio necessário para "
+                        + "limpar a RAM (" + privilegeError + "). " + RUN_AS_ADMIN_HINT);
             } else {
                 IntByReference command = new IntByReference(commandValue);
                 int status = Ntdll.INSTANCE.NtSetSystemInformation(SYSTEM_MEMORY_LIST_INFORMATION, command, Integer.BYTES);
@@ -166,7 +174,7 @@ public class MemoryCleaner {
                     result = new MemoryCleanupResult(true, "Comando '" + commandName + "' executado com sucesso.");
                 } else {
                     result = new MemoryCleanupResult(false, "O Windows recusou o comando '" + commandName
-                            + "' (codigo NTSTATUS 0x" + Integer.toHexString(status) + ").");
+                            + "' (código NTSTATUS 0x" + Integer.toHexString(status) + "). " + ntStatusHint(status));
                 }
             }
         } catch (Throwable t) {
@@ -178,6 +186,17 @@ public class MemoryCleaner {
 
         recordHistoryQuiet(commandName, result);
         return result;
+    }
+
+    /** "O que fazer" para os NTSTATUS conhecidos de NtSetSystemInformation. */
+    static String ntStatusHint(int status) {
+        return switch (status) {
+            case 0xC0000061 -> "Falta privilégio (o app não está elevado de verdade). " + RUN_AS_ADMIN_HINT; // STATUS_PRIVILEGE_NOT_HELD
+            case 0xC0000022 -> "Acesso negado. " + RUN_AS_ADMIN_HINT; // STATUS_ACCESS_DENIED
+            case 0xC0000003, 0xC0000002 -> "Este comando não é suportado nesta versão do Windows; "
+                    + "use os outros botões."; // STATUS_INVALID_INFO_CLASS / STATUS_NOT_IMPLEMENTED
+            default -> "Código desconhecido: tente de novo e, se repetir, anote o código no relatório de testes.";
+        };
     }
 
     /**

@@ -3139,3 +3139,36 @@ rodar em casa: `docs/roteiro-testes-elevados.md`.
 
 Rodar `docs/roteiro-testes-elevados.md` numa sessão elevada (PC de casa) e registrar o resultado em
 `TESTING.md` como "Rodada 3".
+
+## 2026-12-11 — [RAM] Itens "fica para depois" da banca de revisão
+
+Os itens que o Chefe deixou para depois em `docs/revisoes/2026-12-11-banca-5-chefe.md`, todos feitos.
+Sessão sem Administrador.
+
+- **Resultado no painel:** se a RAM livre não sobe (Working Sets e Modified mandam a memória para o
+  Standby, não para a lista livre), a mensagem sai em estilo neutro, não em verde, e explica que é para
+  usar o Modo Pré-Jogo ou Esvaziar Standby. Quando a leitura da RAM falha, a mensagem diz que a limpeza
+  foi feita e que só o antes/depois ficou indisponível.
+- **Mensagens de erro com "o que fazer":** a falta de privilégio diz como abrir como Administrador
+  (`run-as-admin.bat` ou clique direito → "Executar como administrador"). NTSTATUS conhecidos ganham
+  explicação (`MemoryCleaner.ntStatusHint`): 0xc0000061/0xc0000022 = sem privilégio, 0xc0000003/0xc0000002
+  = não suportado nesta versão do Windows.
+- **Textos:** botões em português ("ESVAZIAR STANDBY", "ESVAZIAR WORKING SETS", "ESVAZIAR MODIFIED",
+  "ESVAZIAR STANDBY (PRIORIDADE 0)"); a confirmação mantém o nome do RAMMap ("Empty Standby List"...).
+  "Comandos individuais" agora diz que são opcionais e que o Modo Pré-Jogo já roda os três principais.
+  "Modo Pré-Jogo" acentuado em todo lugar da tela.
+- **Thread de limpeza:** se o comando lançar exceção, vira uma falha na tela e os botões voltam (antes
+  ficariam desabilitados para sempre).
+- **Autoteste (Fase 16):** o check de histórico conta só limpezas **com sucesso** e só linhas gravadas
+  depois do início da seção de RAM (filtro por id, não mais "as 10 mais recentes"). Sem Administrador,
+  esse item agora sai FALHOU (antes passava porque as falhas também eram gravadas).
+- Nomes de comando do histórico viraram constantes públicas em `MemoryCleaner`, usadas pelo autoteste.
+- Roteiro de testes elevados: termos explicados, link do RAMMap, linha solta corrigida, botões renomeados.
+
+### Testes
+
+- `./mvnw.cmd test`: **105/105 passando**. Novos: `MemoryCleanerPreGameTest` (sem Administrador o
+  Modo Pré-Jogo para no 1º passo, grava só 1 linha no histórico e a mensagem cita o `run-as-admin.bat`;
+  pulado quando elevado, para não limpar a RAM de verdade) e `Fase16RamCheckTest` (status dos itens de
+  RAM e do check de histórico, sem rodar limpeza nenhuma).
+- **Não testado:** a tela (precisa abrir o app) e os comandos com Administrador: estão no roteiro.
