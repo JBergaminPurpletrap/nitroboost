@@ -58,7 +58,8 @@ public class MemoryCleaner {
     public static final String PURGE_LOW_PRIORITY_STANDBY_LIST = "MemoryPurgeLowPriorityStandbyList";
 
     private static final String RUN_AS_ADMIN_HINT = "Feche o NITRO BOOST e abra de novo como Administrador: "
-            + "pelo run-as-admin.bat, ou clique direito no atalho/NitroBoost.exe > \"Executar como administrador\".";
+            + "clique direito em NitroBoost.exe > \"Executar como administrador\" (rodando pela pasta do "
+            + "projeto, use o run-as-admin.bat).";
 
     private static final String SE_PROFILE_SINGLE_PROCESS_PRIVILEGE = "SeProfileSingleProcessPrivilege";
     private static final String SE_INCREASE_QUOTA_PRIVILEGE = "SeIncreaseQuotaPrivilege";

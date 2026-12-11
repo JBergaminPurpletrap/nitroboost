@@ -5,6 +5,7 @@ import com.nitroboost.db.DatabaseManager;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import oshi.SystemInfo;
 
 import java.nio.file.Path;
 import java.util.List;
@@ -23,7 +24,9 @@ class MemoryCleanerPreGameTest {
 
     @Test
     void preGameCleanupParaNoPrimeiroPassoSemAdministrador(@TempDir Path tempDir) throws Exception {
-        assumeFalse(ElevationChecker.isElevated(), "elevado: o teste limparia a RAM de verdade");
+        // OSHI direto, nao ElevationChecker: aquele devolve false se a consulta falhar, e aqui a falha
+        // tem que derrubar o teste, nunca deixar rodar a limpeza real numa maquina elevada.
+        assumeFalse(new SystemInfo().getOperatingSystem().isElevated(), "elevado: o teste limparia a RAM de verdade");
 
         DatabaseManager db = new DatabaseManager(tempDir.resolve("nitroboost-test.db"));
         db.initializeSchema();

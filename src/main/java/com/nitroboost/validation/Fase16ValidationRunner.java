@@ -410,13 +410,13 @@ public class Fase16ValidationRunner {
         return new ValidationResult(3, label, status, details);
     }
 
-    /** Id da linha mais recente do historico, ou 0 se vazio/erro (ai a checagem considera tudo). */
+    /** Id da linha mais recente do historico (0 se vazio). Em erro, MAX_VALUE: nada conta e o check falha. */
     private long lastHistoryId() {
         try {
             return historyRepository.findRecent(1).stream().mapToLong(ActionHistoryRepository.HistoryEntry::id)
                     .findFirst().orElse(0);
         } catch (SQLException e) {
-            return 0;
+            return Long.MAX_VALUE;
         }
     }
 

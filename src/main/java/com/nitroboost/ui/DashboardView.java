@@ -200,8 +200,8 @@ public class DashboardView extends BorderPane {
         Alert confirm = new Alert(Alert.AlertType.CONFIRMATION);
         confirm.setTitle("Limpar RAM - " + commandName);
         confirm.setHeaderText("Rodar \"" + commandName + "\" agora?");
-        confirm.setContentText(explanation + " E seguro, mas o ganho e temporario e pode causar uma pequena "
-                + "lentidao momentanea logo depois, enquanto o Windows rele do disco o que foi descartado.");
+        confirm.setContentText(explanation + " É seguro, mas o ganho é temporário e pode causar uma pequena "
+                + "lentidão momentânea logo depois, enquanto o Windows relê do disco o que foi descartado.");
         if (confirm.showAndWait().filter(b -> b == ButtonType.OK).isEmpty()) {
             return;
         }
@@ -225,13 +225,14 @@ public class DashboardView extends BorderPane {
             }
             MemoryCleaner.MemoryCleanupResult result = attempt;
             long freeAfter = MemoryCleaner.freeMemoryBytes();
-            Platform.runLater(() -> showCleanRamResult(result, freeBefore, freeAfter));
+            Platform.runLater(() -> showCleanRamResult(commandName, result, freeBefore, freeAfter));
         }, "nitroboost-memory-cleanup");
         thread.setDaemon(true);
         thread.start();
     }
 
-    private void showCleanRamResult(MemoryCleaner.MemoryCleanupResult result, long freeBefore, long freeAfter) {
+    private void showCleanRamResult(String commandName, MemoryCleaner.MemoryCleanupResult result,
+                                    long freeBefore, long freeAfter) {
         cleanRamButtons.forEach(b -> b.setDisable(false));
         cleanRamProgress.setVisible(false);
         cleanRamProgress.setManaged(false);
@@ -246,12 +247,17 @@ public class DashboardView extends BorderPane {
             cleanRamResultLabel.setText("Limpeza feita. " + result.message()
                     + " Só não foi possível ler a RAM livre para mostrar o antes/depois.");
         } else if (afterMb - beforeMb < 1) {
-            // Working Sets/Modified mandam a memoria para o cache (Standby), nao para a lista livre:
-            // verde aqui pareceria que a limpeza "piorou" a RAM. Fica no estilo neutro.
-            cleanRamResultLabel.setText(String.format("RAM livre: %.0f MB -> %.0f MB (%+.0f MB). %s "
-                            + "A RAM livre não subiu: a memória foi para o cache (Standby). Para liberar de vez, "
-                            + "use o Modo Pré-Jogo ou Esvaziar Standby.",
-                    beforeMb, afterMb, afterMb - beforeMb, result.message()));
+            // Verde aqui pareceria que a limpeza "piorou" a RAM: fica no estilo neutro, com o motivo.
+            // Working Sets/Modified mandam a memoria para o cache (Standby), nao para a lista livre.
+            boolean movesToCache = commandName.equals("Empty Working Sets")
+                    || commandName.equals("Empty Modified Page List");
+            String why = movesToCache
+                    ? "A RAM livre não subiu: a memória foi para o cache (Standby). Para liberar de vez, "
+                            + "use o Modo Pré-Jogo ou Esvaziar Standby."
+                    : "A RAM livre não subiu: o cache já estava quase vazio, ou outro programa usou a memória "
+                            + "liberada logo em seguida.";
+            cleanRamResultLabel.setText(String.format("RAM livre: %.0f MB -> %.0f MB (%+.0f MB). %s %s",
+                    beforeMb, afterMb, afterMb - beforeMb, result.message(), why));
         } else {
             cleanRamResultLabel.getStyleClass().add("text-success");
             cleanRamResultLabel.setText(String.format("RAM livre: %.0f MB -> %.0f MB (%+.0f MB). %s",

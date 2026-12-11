@@ -41,7 +41,7 @@ Aperte F5 nele antes e depois de cada botão.
 | ESVAZIAR STANDBY | *Standby* cai para perto de zero, *Free* sobe muito | verde, `(+Z MB)` | [ ] | |
 | ESVAZIAR WORKING SETS | *Active* cai, *Standby*/*Modified* sobem; *Free* quase não muda | neutra (sem verde), "A RAM livre não subiu..." | [ ] | |
 | ESVAZIAR MODIFIED | *Modified* cai para perto de zero, *Standby* sobe | neutra (sem verde), "A RAM livre não subiu..." | [ ] | |
-| ESVAZIAR STANDBY (PRIORIDADE 0) | Só a prioridade 0 do standby zera (aba "Priority Summary") | verde se *Free* subir; neutra se a prioridade 0 já estava vazia | [ ] | |
+| ESVAZIAR STANDBY (PRIORIDADE 0) | Só a prioridade 0 do standby zera (aba "Priority Summary") | verde se *Free* subir; neutra ("o cache já estava quase vazio...") se a prioridade 0 já estava vazia | [ ] | |
 
 Para cada botão:
 - [ ] Aparece a confirmação com o nome do comando do RAMMap ("Empty Standby List" etc.)
